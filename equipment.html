@@ -263,6 +263,7 @@
     const MY_FIREBASE_CONFIG = null;
 
     const STORAGE_KEY = 'pc_rehab_ward_equipment_v101';
+    const SEEDED_FLAG_KEY = 'pc_rehab_ward_equipment_seeded_v101';
 
     const INITIAL_EQUIPMENT = [
       {
@@ -317,14 +318,37 @@
     let currentUser = null;
     const appId = (typeof __app_id !== 'undefined' && __app_id && __app_id !== 'default-app-id') ? __app_id : 'pc-rehab-unit-ward-shared';
 
+    function hasBeenInitialized() {
+      try {
+        if (localStorage.getItem(SEEDED_FLAG_KEY) === 'true') return true;
+      } catch (e) {}
+      try {
+        if (window.name && window.name.includes('PC_REHAB_EQUIP_SEEDED=true')) return true;
+      } catch (e) {}
+      return false;
+    }
+
+    function markAsInitialized() {
+      try {
+        localStorage.setItem(SEEDED_FLAG_KEY, 'true');
+      } catch (e) {}
+      try {
+        if (!window.name.includes('PC_REHAB_EQUIP_SEEDED=true')) {
+          window.name = (window.name || '') + '|PC_REHAB_EQUIP_SEEDED=true';
+        }
+      } catch (e) {}
+    }
+
     async function initApp() {
       setupEvents();
       lucide.createIcons();
 
       // Load local cache immediately to prevent reset flash
       const hasLocalData = loadLocalCache();
-      if (!hasLocalData) {
+      if (!hasLocalData && !hasBeenInitialized()) {
         equipmentList = [...INITIAL_EQUIPMENT];
+        saveLocalCache();
+        markAsInitialized();
       }
       renderApp();
 
@@ -377,15 +401,24 @@
       onSnapshot(colRef, async (snapshot) => {
         updateSyncStatus('cloud');
         if (snapshot.empty) {
-          if (!initialSeedChecked) {
+          // Only seed demo items once if neither this browser nor cloud has been initialized yet
+          if (!initialSeedChecked && !hasBeenInitialized()) {
             initialSeedChecked = true;
+            markAsInitialized();
             const seedItems = equipmentList.length > 0 ? equipmentList : INITIAL_EQUIPMENT;
             for (const item of seedItems) {
               await saveEquipmentToCloud(item);
             }
+          } else {
+            initialSeedChecked = true;
+            markAsInitialized();
+            equipmentList = [];
+            saveLocalCache();
+            renderApp();
           }
         } else {
           initialSeedChecked = true;
+          markAsInitialized();
           const items = [];
           snapshot.forEach(docSnap => items.push(docSnap.data()));
           equipmentList = items;
@@ -399,6 +432,7 @@
     }
 
     async function saveEquipmentToCloud(item) {
+      markAsInitialized();
       saveLocalCache();
       if (!db || !currentUser) return;
       try {
@@ -410,6 +444,7 @@
     }
 
     async function deleteEquipmentFromCloud(id) {
+      markAsInitialized();
       saveLocalCache();
       if (!db || !currentUser) return;
       try {
@@ -433,7 +468,7 @@
       if (rawData) {
         try {
           const parsed = JSON.parse(rawData);
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed)) {
             equipmentList = parsed;
             return true;
           }
@@ -443,6 +478,7 @@
     }
 
     function saveLocalCache() {
+      markAsInitialized();
       const serialized = JSON.stringify(equipmentList);
       try {
         localStorage.setItem(STORAGE_KEY, serialized);
